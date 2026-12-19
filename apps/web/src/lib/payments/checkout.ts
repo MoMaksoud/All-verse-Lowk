@@ -93,7 +93,7 @@ function validateShippingAddress(address: ReturnType<typeof sanitizeShippingAddr
   }
 }
 
-function getPackageDimensions(
+export function getPackageDimensions(
   listings: Array<{ shipping?: ListingShippingShape | null }>
 ): { weight: number; length: number; width: number; height: number } {
   const firstListingWithShipping = listings.find((listing) => listing.shipping);
@@ -107,6 +107,12 @@ function getPackageDimensions(
   };
 }
 
+export async function getSellerShippingZip(sellerId: string): Promise<string> {
+  const profile = await getProfileDocumentAdmin(sellerId);
+  const zip = profile?.shippingAddress?.zip;
+  return typeof zip === 'string' && normalizeZip(zip).length === 5 ? normalizeZip(zip) : '10001';
+}
+
 export async function quoteTrustedShipping(params: {
   sellerId: string;
   buyerAddress: ReturnType<typeof sanitizeShippingAddress>;
@@ -116,17 +122,10 @@ export async function quoteTrustedShipping(params: {
   const simulated = getSandboxShipping();
   if (simulated) return simulated;
   const packageDimensions = getPackageDimensions(params.listings);
-  let fromZip = '10001';
-
-  try {
-    const sellerProfile = await getProfileDocumentAdmin(params.sellerId);
-    const sellerZip = sellerProfile?.shippingAddress?.zip;
-    if (sellerZip) {
-      fromZip = normalizeZip(sellerZip);
-    }
-  } catch (error) {
-    console.warn('[payments] Failed to load seller shipping ZIP. Falling back to default ZIP.', error);
-  }
+  const fromZip = await getSellerShippingZip(params.sellerId).catch(() => {
+    console.warn('[payments] Failed to load seller shipping ZIP. Falling back to default ZIP.');
+    return '10001';
+  });
 
   const shipment = await shippo.shipments.create({
     addressFrom: {

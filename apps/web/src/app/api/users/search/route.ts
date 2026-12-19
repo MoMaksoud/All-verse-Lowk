@@ -28,7 +28,7 @@ export const GET = withApi(async (req: NextRequest & { userId: string }) => {
     // Search profiles by username (case-insensitive partial match)
     // Note: Firestore doesn't support case-insensitive search natively
     // This is a simple prefix search - for production, consider Algolia/Elasticsearch
-    const profilesRef = collection(db, 'profiles');
+    const profilesRef = collection(db, 'public_profiles');
     const q = query(
       profilesRef,
       where('username', '>=', cleanTerm),

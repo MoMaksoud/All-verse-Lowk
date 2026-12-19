@@ -483,25 +483,6 @@ export class OrdersService extends BaseFirestoreService<FirestoreOrder> {
     return { id: doc.id, ...doc.data() } as FirestoreOrder & { id: string };
   }
 
-  async createOrder(orderData: CreateOrderInput): Promise<string> {
-    // Denormalize seller IDs for efficient array-contains queries
-    const sellerIds = [...new Set(orderData.items.map(item => item.sellerId))];
-
-    const orderDataWithDefaults = {
-      ...orderData,
-      sellerIds,
-      status: 'pending' as const,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    };
-
-    return await this.addDoc(orderDataWithDefaults);
-  }
-
-  async updateOrder(id: string, updates: UpdateOrderInput): Promise<void> {
-    await this.updateDoc(id, updates);
-  }
-
   async getOrdersByBuyer(buyerId: string): Promise<FirestoreOrder[]> {
     const q = query(this.getCollection(), where('buyerId', '==', buyerId));
     const docs = await this.getDocs(q);
@@ -638,80 +619,14 @@ export class ChatsService extends BaseFirestoreService<FirestoreChat> {
 
   // Create or get existing chat between two users
   async getOrCreateChat(userId1: string, userId2: string): Promise<string> {
-    // Check if either user is deleted
-    const user1Doc = await getDoc(doc(db, COLLECTIONS.USERS, userId1));
-    const user2Doc = await getDoc(doc(db, COLLECTIONS.USERS, userId2));
-
-    const user1Deleted = user1Doc.exists() && (user1Doc.data() as any)?.deleted === true;
-    const user2Deleted = user2Doc.exists() && (user2Doc.data() as any)?.deleted === true;
-
-    if (user1Deleted || user2Deleted) {
-      throw new Error('Cannot create chat with a deleted user');
+    if (userId1 === userId2) throw new Error('Cannot create a chat with yourself');
+    const { apiPost } = await import('@/lib/api-client');
+    const response = await apiPost('/api/chats', { otherUserId: userId2 });
+    const body = await response.json();
+    if (!response.ok || typeof body.chatId !== 'string') {
+      throw new Error(body.message || 'Failed to create chat');
     }
-
-    const participants = [userId1, userId2].sort();
-    const chatId = participants.join('_');
-
-    const chatRef = doc(db, this.collectionName, chatId);
-    const chatSnap = await getDoc(chatRef);
-
-    // Check if chat exists and if user is marked as deleted in it
-    if (chatSnap.exists()) {
-      const chatData = chatSnap.data() as any;
-      if (chatData?.deletedParticipants?.[userId1] || chatData?.deletedParticipants?.[userId2]) {
-        throw new Error('Cannot message a deleted user');
-      }
-    }
-
-    if (!chatSnap.exists()) {
-      // Fetch minimal profile info for both users from profiles (preferred) or users fallback
-      const buildProfile = async (uid: string) => {
-        try {
-          const profileDoc = await getDoc(doc(db, 'profiles', uid));
-          const p: any = profileDoc.data();
-          // Ensure displayName is never undefined - use fallbacks
-          const displayName = p?.displayName || p?.username || `User ${uid.substring(0, 8)}`;
-          const username = p?.username || displayName;
-          const photoURL = p?.profilePicture || '';
-          return {
-            displayName: displayName || `User ${uid.substring(0, 8)}`,
-            username: username || displayName || `User ${uid.substring(0, 8)}`,
-            photoURL: photoURL || ''
-          };
-        } catch (error) {
-          console.error(`Error fetching profile for ${uid}:`, error);
-          // Return safe defaults if profile fetch fails
-          return {
-            displayName: `User ${uid.substring(0, 8)}`,
-            username: `User ${uid.substring(0, 8)}`,
-            photoURL: ''
-          };
-        }
-      };
-
-      const [p1, p2] = await Promise.all([buildProfile(userId1), buildProfile(userId2)]);
-
-      const newChat: FirestoreChat = {
-        participants,
-        participantProfiles: {
-          [userId1]: {
-            displayName: p1.displayName || `User ${userId1.substring(0, 8)}`,
-            username: p1.username || p1.displayName || `User ${userId1.substring(0, 8)}`,
-            photoURL: p1.photoURL || ''
-          },
-          [userId2]: {
-            displayName: p2.displayName || `User ${userId2.substring(0, 8)}`,
-            username: p2.username || p2.displayName || `User ${userId2.substring(0, 8)}`,
-            photoURL: p2.photoURL || ''
-          },
-        },
-        createdAt: serverTimestamp() as Timestamp,
-        updatedAt: serverTimestamp() as Timestamp,
-      };
-      await setDoc(chatRef, newChat);
-    }
-
-    return chatId;
+    return body.chatId;
   }
 
   // Get all chats for a user

@@ -123,6 +123,7 @@ export const DELETE = withApi(async (req: NextRequest & { userId: string }) => {
     const cleanupResult = await FirebaseCleanupService.deleteProfilePhotoCompletely(req.userId);
 
     if (cleanupResult.success) {
+      await mergeProfileAdmin(req.userId, { profilePicture: '' });
       return NextResponse.json({
         success: true,
         message: 'Profile photo deleted successfully',

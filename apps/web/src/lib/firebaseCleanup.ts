@@ -240,7 +240,10 @@ export class FirebaseCleanupService {
 
       // 4. Delete profile document (so they can't be found in searches)
       try {
-        await adminDb.collection('profiles').doc(userId).delete();
+        const batch = adminDb.batch();
+        batch.delete(adminDb.collection('profiles').doc(userId));
+        batch.delete(adminDb.collection('public_profiles').doc(userId));
+        await batch.commit();
         deleted.profile = true;
       } catch (err) {
         const errorMsg = `Failed to delete profile: ${err instanceof Error ? err.message : 'Unknown error'}`;

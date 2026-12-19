@@ -1,4 +1,5 @@
-import { FieldValue } from 'firebase-admin/firestore';
+import { projectPublicProfile } from '@/lib/publicProfile.mjs';
+import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { getAdminFirestore } from '@/lib/firebase-admin';
 import type { FirestoreProfile } from '@/lib/firestore';
 
@@ -9,10 +10,20 @@ export async function getProfileDocumentAdmin(userId: string): Promise<Firestore
 }
 
 export async function mergeProfileAdmin(userId: string, data: Record<string, unknown>): Promise<void> {
-  await getAdminFirestore()
-    .collection('profiles')
-    .doc(userId)
-    .set({ ...data, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+  const db = getAdminFirestore();
+  const ref = db.collection('profiles').doc(userId);
+  const updates = { ...data, updatedAt: FieldValue.serverTimestamp() };
+  if (!Object.prototype.hasOwnProperty.call(data, 'profilePicture')) {
+    await ref.set(updates, { merge: true });
+    return;
+  }
+  await db.runTransaction(async tx => {
+    const current = await tx.get(ref);
+    if (!current.exists && data.profilePicture === '') return;
+    tx.set(ref, updates, { merge: true });
+    tx.set(db.collection('public_profiles').doc(userId),
+      projectPublicProfile(userId, { ...current.data(), ...updates }));
+  });
 }
 
 function normalizeUsername(raw: string): string {
@@ -85,7 +96,7 @@ export async function saveProfileAdmin(
       username: resolvedUsername,
       displayName: profileData.displayName ?? existingProfile?.displayName ?? resolvedUsername,
       bio: profileData.bio ?? existingProfile?.bio ?? '',
-      createdAt: existingProfile?.createdAt ?? FieldValue.serverTimestamp(),
+      createdAt: existingProfile?.createdAt ?? Timestamp.now(),
       interestCategories: profileData.interestCategories ?? existingProfile?.interestCategories ?? [],
       userActivity: profileData.userActivity ?? existingProfile?.userActivity ?? 'both-buy-sell',
       itemConditionPreference: profileData.itemConditionPreference ?? existingProfile?.itemConditionPreference ?? 'both',
@@ -94,8 +105,7 @@ export async function saveProfileAdmin(
 
     const optionalFields: Array<keyof FirestoreProfile> = [
       'gender', 'age', 'profilePicture', 'phoneNumber', 'budget',
-      'shoppingFrequency', 'shippingAddress', 'stripeConnectAccountId',
-      'stripeConnectOnboardingComplete',
+      'shoppingFrequency', 'shippingAddress',
     ];
     for (const key of optionalFields) {
       const val = profileData[key] ?? existingProfile?.[key];
@@ -109,6 +119,7 @@ export async function saveProfileAdmin(
     }
 
     tx.set(profileRef, clean, { merge: true });
+    tx.set(db.collection('public_profiles').doc(userId), projectPublicProfile(userId, clean));
   });
 
   const saved = await getProfileDocumentAdmin(userId);

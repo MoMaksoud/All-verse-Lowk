@@ -44,7 +44,7 @@ All routes run within the web app and also serve mobile. Firebase UID authentica
 | GET | `/api/payments/confirm` | Firebase UID (`withApi`) | [apps/web/src/app/api/payments/confirm/route.ts](../../apps/web/src/app/api/payments/confirm/route.ts) |
 | POST | `/api/payments/create-checkout-session` | Firebase UID (`withApi`) | [apps/web/src/app/api/payments/create-checkout-session/route.ts](../../apps/web/src/app/api/payments/create-checkout-session/route.ts) |
 | POST | `/api/prices/suggest` | Public; inspect route-specific limiting/validation | [apps/web/src/app/api/prices/suggest/route.ts](../../apps/web/src/app/api/prices/suggest/route.ts) |
-| GET | `/api/profile` | Public / optional Firebase UID | [apps/web/src/app/api/profile/route.ts](../../apps/web/src/app/api/profile/route.ts) |
+| GET | `/api/profile` | Public projection with explicit userId, owner profile with authenticated implicit UID | [apps/web/src/app/api/profile/route.ts](../../apps/web/src/app/api/profile/route.ts) |
 | PUT | `/api/profile` | Firebase UID (`withApi`) | [apps/web/src/app/api/profile/route.ts](../../apps/web/src/app/api/profile/route.ts) |
 | GET | `/api/profile/stats` | Firebase UID (`withApi`) | [apps/web/src/app/api/profile/stats/route.ts](../../apps/web/src/app/api/profile/stats/route.ts) |
 | POST | `/api/search/image` | Public; inspect route-specific limiting/validation | [apps/web/src/app/api/search/image/route.ts](../../apps/web/src/app/api/search/image/route.ts) |
@@ -78,7 +78,7 @@ All routes run within the web app and also serve mobile. Firebase UID authentica
 | Checkout | create-checkout-session → payments/checkout → stripe → adminCheckoutSnapshots | Current listings/rates are recalculated; session creation is not yet retry-safe |
 | Webhook | both Stripe URL aliases → payments/stripeCheckoutWebhook → adminOrders | Raw signature required; snapshot-first order flow with known recovery gaps |
 | Confirmation | payments/confirm → Stripe + snapshot + order | Owner read/verification; does not itself settle payment |
-| Seller Connect | create-account/account-link/account-status → stripe + profiles | Mapping fields currently caller-writable; must become server-owned |
+| Seller Connect | create-account/account-link/account-status → stripe + profiles | Profile mutations reserve mapping fields for server workflows. DEV-10 tracks provider account ownership checks |
 | Shipment | get-rates/create-label → Shippo + shippingLabel + order | Seller-authorized label API; direct database rule/label state gaps remain |
 | Order status | orders/[id] PATCH → authz → adminOrders | API status-only guard can be bypassed by current client rules |
 | Public data | listings/profile GET → Admin Firestore | Public projection/visibility must be enforced in handlers |

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withApi } from '@/lib/withApi';
 import { getOrCreateChatAdmin, getUserChatsAdmin } from '@/lib/server/adminChats';
-import { getUserAdmin } from '@/lib/server/adminUsers';
+import { getProfileDocumentAdmin } from '@/lib/server/adminProfiles';
+import { projectPublicProfile } from '@/lib/publicProfile.mjs';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -102,7 +103,6 @@ export const GET = withApi(async (req: NextRequest & { userId: string }) => {
             id: otherUserId,
             name: embedded.displayName || embedded.username || `User ${otherUserId.substring(0, 8)}`,
             username: embedded.username,
-            email: embedded.email || '',
             photoURL: embedded.photoURL,
           },
         });
@@ -116,12 +116,13 @@ export const GET = withApi(async (req: NextRequest & { userId: string }) => {
     // Batch-fetch only the users not covered by embedded profiles (legacy chats)
     if (chatsNeedingFetch.length > 0) {
       const uniqueIds = [...new Set(chatsNeedingFetch.map(c => c.otherUserId))];
-      const userMap = new Map<string, any>();
+      const userMap = new Map<string, ReturnType<typeof projectPublicProfile>>();
       await Promise.all(uniqueIds.map(async (id) => {
         try {
-          userMap.set(id, await getUserAdmin(id));
+          const profile = await getProfileDocumentAdmin(id);
+          if (profile) userMap.set(id, projectPublicProfile(id, profile));
         } catch {
-          userMap.set(id, null);
+          // The response uses the same display-name fallback for missing profiles.
         }
       }));
 
@@ -133,10 +134,9 @@ export const GET = withApi(async (req: NextRequest & { userId: string }) => {
           unreadCount: chat.unreadCount || {},
           otherUser: {
             id: otherUserId,
-            name: otherUser?.displayName || otherUser?.email || `User ${otherUserId.substring(0, 8)}`,
+            name: otherUser?.displayName || otherUser?.username || `User ${otherUserId.substring(0, 8)}`,
             username: otherUser?.username,
-            email: otherUser?.email || '',
-            photoURL: otherUser?.photoURL || otherUser?.profilePic || '',
+            photoURL: otherUser?.profilePicture || '',
           },
         };
       }

@@ -2,6 +2,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { getAdminFirestore } from '@/lib/firebase-admin';
 import type { FirestoreChat, FirestoreMessage } from '@/lib/types/firestore';
 import { COLLECTIONS } from '@/lib/types/firestore';
+import { projectPublicProfile } from '@/lib/publicProfile.mjs';
 import { getProfileDocumentAdmin } from '@/lib/server/adminProfiles';
 
 const CHATS = COLLECTIONS.CHATS;
@@ -40,7 +41,8 @@ export async function getOrCreateChatAdmin(userId1: string, userId2: string): Pr
   if (!chatSnap.exists) {
     const buildProfile = async (uid: string) => {
       try {
-        const p = await getProfileDocumentAdmin(uid);
+        const profile = await getProfileDocumentAdmin(uid);
+        const p = profile && projectPublicProfile(uid, profile);
         const displayName = p?.displayName || p?.username || `User ${uid.substring(0, 8)}`;
         const username = p?.username || displayName;
         const photoURL = p?.profilePicture || '';

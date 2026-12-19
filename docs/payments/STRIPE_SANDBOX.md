@@ -60,7 +60,9 @@ The CLI config is a private temporary local file. After claiming, use the Dashbo
 
 ## Validation and remaining work
 
-- Web tests: 31 passed; the three emulator cases are skipped in the normal test command.
+For DEV-8, `pnpm payments:verify` also runs order and shipment rules tests against the local demo Firestore emulator. The suite covers buyer and seller realtime reads, parent-authorized shipment reads, and denial of client writes and unrelated reads. On 2026-12-10, all 37 web tests passed with the emulator enabled, including the three new rules tests. The web TypeScript check also passed.
+
+- DEV-60 baseline: 31 web tests passed. Emulator cases run when the demo emulator environment is configured.
 - `pnpm payments:verify`: three integration tests passed against the demo Firestore emulator. Eight concurrent order creations settled once and preserved another seller's cart line; concurrent payment/transfer receipts remained unique; late expiry preserved processed state.
 - Web TypeScript check passed. Lint passed with 13 existing warnings.
 - Seed succeeded against local Auth/Firestore. Browser smoke verified buyer sign-in (200), cart insertion (201), and simulated shipping (200). With the original shared Stripe account, Checkout returned the expected public-webhook isolation error before session creation.
@@ -71,7 +73,7 @@ The CLI config is a private temporary local file. After claiming, use the Dashbo
 
 Remaining provider validation: claim the temporary sandbox, configure full test-mode sandbox keys, complete seller onboarding, then verify original-charge-funded transfers and failed-transfer recovery. Integer money allocation (DEV-22) is still open; current order totals retain floating-point values even though the Stripe amount is rounded to cents. Account-side delivery destinations beyond the checked webhook endpoint API should also be reviewed when setting up the dedicated sandbox. Production Firebase has not been inspected or changed.
 
-Keep the foundation tickets open: paid-but-unavailable stock compensation (DEV-14), durable settlement jobs and recipient delivery (DEV-15/DEV-43), automatic Connect recovery (DEV-20), financial permissions (DEV-8–DEV-10), and refunds/disputes remain outstanding. Historical transfers with missing local receipts require provider reconciliation. Adding source-charge parameters can produce an idempotency-parameter conflict for a previously used key; reconcile the existing transfer instead of changing its key and risking a duplicate. Provider idempotency retention alone does not guarantee permanent exactly-once transfers.
+Keep the foundation tickets open: paid-but-unavailable stock compensation (DEV-14), durable settlement jobs and recipient delivery (DEV-15/DEV-43), automatic Connect recovery (DEV-20), profile and Connect permissions (DEV-9 and DEV-10), and refunds/disputes remain outstanding. Historical transfers with missing local receipts require provider reconciliation. Adding source-charge parameters can produce an idempotency-parameter conflict for a previously used key; reconcile the existing transfer instead of changing its key and risking a duplicate. Provider idempotency retention alone does not guarantee permanent exactly-once transfers.
 
 The dated audit describes the original source. This document and current source/tests supersede its specific claims about the portions implemented here; neither marks the broader launch backlog complete.
 

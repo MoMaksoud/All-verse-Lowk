@@ -205,7 +205,7 @@ export async function GET(req: NextRequest) {
     if (uniqueSellerIds.length > 0) {
       try {
         const adminDb = getAdminFirestore();
-        const profileRefs = uniqueSellerIds.map(uid => adminDb.collection('profiles').doc(uid));
+        const profileRefs = uniqueSellerIds.map(uid => adminDb.collection('public_profiles').doc(uid));
         const profileDocs = await adminDb.getAll(...profileRefs);
         for (const profileDoc of profileDocs) {
           if (profileDoc.exists) {

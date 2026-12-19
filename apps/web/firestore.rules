@@ -10,10 +10,10 @@ service cloud.firestore {
       return signedIn() && request.auth.uid == userId;
     }
 
-    function isOrderParticipant() {
+    function isOrderParticipant(order) {
       return signedIn() && (
-        resource.data.buyerId == request.auth.uid ||
-        (resource.data.sellerIds is list && request.auth.uid in resource.data.sellerIds)
+        order.buyerId == request.auth.uid ||
+        (order.sellerIds is list && request.auth.uid in order.sellerIds)
       );
     }
 
@@ -39,8 +39,12 @@ service cloud.firestore {
       allow read, write: if isSelf(userId);
     }
     match /profiles/{userId} {
+      allow get: if isSelf(userId);
+      allow list, write: if false;
+    }
+    match /public_profiles/{userId} {
       allow read: if true;
-      allow create, update, delete: if isSelf(userId);
+      allow write: if false;
     }
     match /profile_photos/{userId} {
       allow read: if true;
@@ -64,12 +68,15 @@ service cloud.firestore {
 
     // Orders (buyer and participating sellers only)
     match /orders/{orderId} {
-      allow create: if signedIn() && request.resource.data.buyerId == request.auth.uid;
-      allow read, update: if isOrderParticipant();
-      allow delete: if false;
+      allow read: if signedIn() && resource.data.buyerId == request.auth.uid;
+      allow read: if signedIn() && resource.data.sellerIds.hasAny([request.auth.uid]);
+      allow write: if false;
 
       match /shipping/{shippingId} {
-        allow read, write: if isOrderParticipant();
+        allow read: if signedIn() && isOrderParticipant(
+          get(/databases/$(database)/documents/orders/$(orderId)).data
+        );
+        allow write: if false;
       }
     }
 

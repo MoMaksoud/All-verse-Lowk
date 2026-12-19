@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withApi } from '@/lib/withApi';
-import { checkRateLimit, getIp } from '@/lib/rateLimit';
+import { z } from 'zod';
+import { getCartAdmin } from '@/lib/server/adminCarts';
+import { getListingAdmin } from '@/lib/server/adminListings';
+import { getPackageDimensions, getSellerShippingZip } from '@/lib/payments/checkout';
 import { shippo } from '@/lib/shippo';
 import { DistanceUnitEnum, WeightUnitEnum } from 'shippo';
 import { normalizeShippoRates } from '@/lib/payments/shippingRates';
@@ -9,28 +12,25 @@ import { getSandboxShipping } from '@/lib/payments/environment';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-interface ShippingRatesRequest {
-  weight: number;
-  length: number;
-  width: number;
-  height: number;
-  fromZip: string;
-  toZip: string;
-  fromAddress?: {
-    street?: string;
-    city?: string;
-    state?: string;
-    zip: string;
-    country?: string;
-  };
-  toAddress?: {
-    street?: string;
-    city?: string;
-    state?: string;
-    zip: string;
-    country?: string;
-  };
-}
+const documentId = z.string().min(1).max(128).refine(id => !id.includes('/'));
+const address = z.object({
+  street: z.string().optional(),
+  city: z.string().optional(),
+  state: z.string().optional(),
+  zip: z.string(),
+  country: z.string().optional(),
+});
+const requestSchema = z.object({
+  toZip: z.string().regex(/^\d{5}(-\d{4})?$/),
+  toAddress: address.optional(),
+  listingIds: z.array(documentId).min(1).max(50).optional(),
+  weight: z.number().finite().positive().optional(),
+  length: z.number().finite().positive().optional(),
+  width: z.number().finite().positive().optional(),
+  height: z.number().finite().positive().optional(),
+  fromZip: z.string().regex(/^\d{5}(-\d{4})?$/).optional(),
+  fromAddress: address.optional(),
+});
 
 interface ShippingRate {
   id?: string;
@@ -48,61 +48,43 @@ interface ShippingRate {
 
 export const POST = withApi(async (req: NextRequest & { userId: string }) => {
   try {
+    const parsed = requestSchema.safeParse(await req.json().catch(() => null));
+    if (!parsed.success) {
+      return NextResponse.json({ error: 'Invalid shipping quote request' }, { status: 400 });
+    }
+    const body = parsed.data;
+    let { weight, length, width, height, fromZip } = body;
+    const { toZip } = body;
+    let fromAddress = body.fromAddress;
+    let sellerId: string | undefined;
+    if (body.listingIds) {
+      const ids = [...new Set(body.listingIds)];
+      const cart = await getCartAdmin(req.userId);
+      if (!ids.every(id => cart?.items?.some(item => item.listingId === id))) {
+        return NextResponse.json({ error: 'Listings must be in your cart' }, { status: 403 });
+      }
+      const listings = await Promise.all(ids.map(getListingAdmin));
+      sellerId = listings[0]?.sellerId;
+      if (!sellerId || sellerId === req.userId ||
+          listings.some(listing => !listing?.isActive || listing.sellerId !== sellerId)) {
+        return NextResponse.json({ error: 'Select available items from one seller' }, { status: 400 });
+      }
+      ({ weight, length, width, height } = getPackageDimensions(listings));
+    } else if (!weight || !length || !width || !height || !fromZip) {
+      return NextResponse.json({ error: 'Package dimensions and origin ZIP are required' }, { status: 400 });
+    }
+
     const simulated = getSandboxShipping();
     if (simulated) return NextResponse.json({ success: true, shipmentId: simulated.shipmentId,
       rates: [{ id: simulated.rateId, carrier: simulated.carrier, serviceName: simulated.serviceName, price: simulated.price, currency: 'USD' }] });
-    const ip = getIp(req as unknown as Request);
-    checkRateLimit(ip, 60);
-
-    try {
-      if (!process.env.SHIPPO_API_KEY?.trim()) {
-        return NextResponse.json(
-          { error: 'Shipping service is not configured', details: 'SHIPPO_API_KEY is missing' },
-          { status: 500 }
-        );
-      }
-    } catch {
-      return NextResponse.json(
-        { error: 'Shipping service is not configured', details: 'SHIPPO_API_KEY is missing' },
-        { status: 500 }
-      );
+    if (!process.env.SHIPPO_API_KEY?.trim()) {
+      return NextResponse.json({ error: 'Shipping service is not configured' }, { status: 500 });
     }
 
-    const body = (await req.json()) as ShippingRatesRequest;
-    const { weight, length, width, height, fromZip, toZip } = body;
-
-    if (!weight || weight <= 0) {
-      return NextResponse.json(
-        { error: 'Weight is required and must be greater than 0' },
-        { status: 400 }
-      );
+    if (sellerId) {
+      fromAddress = { zip: await getSellerShippingZip(sellerId), country: 'US' };
     }
-
-    if (!length || length <= 0 || !width || width <= 0 || !height || height <= 0) {
-      return NextResponse.json(
-        { error: 'Length, width, and height are required and must be greater than 0' },
-        { status: 400 }
-      );
-    }
-
-    if (!fromZip || !toZip) {
-      return NextResponse.json(
-        { error: 'From ZIP and To ZIP are required' },
-        { status: 400 }
-      );
-    }
-
-    const zipRegex = /^\d{5}(-\d{4})?$/;
-    if (!zipRegex.test(fromZip) || !zipRegex.test(toZip)) {
-      return NextResponse.json(
-        { error: 'Invalid ZIP code format. Please use 5-digit or 9-digit ZIP codes' },
-        { status: 400 }
-      );
-    }
-
-    console.log('📦 Getting shipping rates (Shippo):', { weight, length, width, height, fromZip, toZip });
-
-    const fromAddress = body.fromAddress ?? { zip: fromZip, country: 'US' };
+    fromAddress ??= { zip: fromZip, country: 'US' };
     const toAddress = body.toAddress ?? { zip: toZip, country: 'US' };
 
     const shipment = await shippo.shipments.create({
@@ -147,7 +129,6 @@ export const POST = withApi(async (req: NextRequest & { userId: string }) => {
 
     const shipmentId = (shipment as { objectId?: string; object_id?: string }).object_id ?? (shipment as { objectId?: string }).objectId ?? '';
 
-    console.log('📦 Returning', rates.length, 'shipping rates');
 
     return NextResponse.json({
       success: true,
@@ -155,7 +136,6 @@ export const POST = withApi(async (req: NextRequest & { userId: string }) => {
       shipmentId,
     }, { status: 200 });
   } catch (error: unknown) {
-    console.error('❌ Error getting shipping rates:', error);
 
     let errorMessage = 'Failed to get shipping rates';
     let statusCode = 500;
@@ -177,7 +157,6 @@ export const POST = withApi(async (req: NextRequest & { userId: string }) => {
     return NextResponse.json(
       {
         error: errorMessage,
-        details: process.env.NODE_ENV === 'development' && error instanceof Error ? error.message : undefined,
       },
       { status: statusCode }
     );

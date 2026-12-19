@@ -40,7 +40,7 @@ There are two concurrent access paths:
 
 Admin reads/writes bypass Firestore rules. Every Admin-backed route must separately authorize the actor and select public fields. Conversely, API authorization does not restrict direct SDK writes. Bearer verification does not sign a separately initialized client Storage SDK into the caller's account.
 
-The checked-in policies are unsafe for financial ownership: orders are client-creatable and participant-updatable; profiles are public and owner-writable with private/payment-related data mixed in. Those are findings AV-F001–005, not patterns to preserve. A safe target is server-owned financial data with participant-scoped reads, explicit public profile projections and private seller/customer operational data.
+The checked-in Firestore rules reserve order and shipment writes for server workflows. Buyer and seller realtime order queries use `buyerId` and `sellerIds`. Shipment reads check those same fields on the parent order. DEV-8 covers these rules in the demo emulator. Deployment is tracked under DEV-12. DEV-9 makes the canonical profile private and publishes a separate public identity projection. See the [profile rollout and backfill](PROFILE_PRIVACY.md). Connect account ownership is tracked under DEV-10.
 
 ## 4. Firestore model
 

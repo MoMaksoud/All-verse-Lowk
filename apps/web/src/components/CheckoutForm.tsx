@@ -152,42 +152,9 @@ const CheckoutPage: React.FC<CheckoutPageProps> = ({ cartItems, onBack }) => {
       }));
 
       try {
-        const { apiGet, apiPost } = await import('@/lib/api-client');
-
-        // Package dimensions from the first listing that has them.
-        const listingDetails = await Promise.all(
-          items.map(async (item) => {
-            const response = await apiGet(`/api/listings/${item.listingId}`, { requireAuth: false });
-            if (response.ok) {
-              const payload = await response.json();
-              return payload?.data || payload || null;
-            }
-            return null;
-          })
-        );
-        const firstWithShipping = listingDetails.find(
-          (l) => l && typeof l === 'object' && (l as any).shipping
-        );
-        const dims = (firstWithShipping as any)?.shipping || { weight: 2, length: 12, width: 8, height: 6 };
-
-        // Seller origin ZIP.
-        let fromZip = '10001';
-        try {
-          const sellerResponse = await apiGet(`/api/profile?userId=${sellerId}`, { requireAuth: false });
-          if (sellerResponse.ok) {
-            const sellerData = await sellerResponse.json();
-            fromZip = sellerData.data?.shippingAddress?.zip || '10001';
-          }
-        } catch {
-          // use fallback
-        }
-
+        const { apiPost } = await import('@/lib/api-client');
         const ratesResponse = await apiPost('/api/shipping/get-rates', {
-          weight: dims.weight || 2,
-          length: dims.length || 12,
-          width: dims.width || 8,
-          height: dims.height || 6,
-          fromZip: String(fromZip).replace(/[^\d]/g, '').slice(0, 5) || '10001',
+          listingIds: items.map(item => item.listingId),
           toZip,
         });
 
