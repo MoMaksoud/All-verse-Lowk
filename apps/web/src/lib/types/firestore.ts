@@ -48,6 +48,7 @@ export interface FirestoreListing {
   sellerId: string;
   inventory: number;
   isActive: boolean;
+  shipping?: ListingShippingDimsInput;
   /** Optional product identifiers for search and exact-item matching */
   brand?: string;
   model?: string;

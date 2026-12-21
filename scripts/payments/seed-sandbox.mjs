@@ -1,10 +1,11 @@
+import { projectPublicProfile } from '../../apps/web/src/lib/publicProfile.mjs';
 import { requireWeb, sandboxEnvironment } from './sandbox-env.mjs';
 const env = sandboxEnvironment();
 Object.assign(process.env, env);
 for (const name of ['FIREBASE_SERVICE_ACCOUNT_KEY', 'GOOGLE_APPLICATION_CREDENTIALS']) delete process.env[name];
 const { initializeApp } = requireWeb('firebase-admin/app');
 const { getAuth } = requireWeb('firebase-admin/auth');
-const { getFirestore, FieldValue } = requireWeb('firebase-admin/firestore');
+const { getFirestore, FieldValue, Timestamp } = requireWeb('firebase-admin/firestore');
 const app = initializeApp({ projectId: 'demo-allverse-sandbox' });
 const auth = getAuth(app), db = getFirestore(app);
 for (const role of ['buyer', 'seller']) {
@@ -14,10 +15,17 @@ for (const role of ['buyer', 'seller']) {
     if (e.code !== 'auth/user-not-found') throw e;
     await auth.createUser({ uid, ...data });
   }
-  await db.collection('profiles').doc(uid).set({ userId: uid, username: uid, displayName: data.displayName,
+  const profiles = db.batch();
+  const profile = { userId: uid, username: uid, displayName: data.displayName,
     interestCategories: [], userActivity: 'both-buy-sell', itemConditionPreference: 'both',
     shippingAddress: { street: '1 Test Street', city: 'New York', state: 'NY', zip: '10001', country: 'US' },
-    createdAt: FieldValue.serverTimestamp() }, { merge: true });
+    createdAt: Timestamp.now() };
+  const profileRef = db.collection('profiles').doc(uid);
+  const previous = await profileRef.get();
+  profiles.set(profileRef, profile, { merge: true });
+  profiles.set(db.collection('public_profiles').doc(uid),
+    projectPublicProfile(uid, { ...previous.data(), ...profile }));
+  await profiles.commit();
   await db.collection('users').doc(uid).set({ displayName: data.displayName, email: data.email, role });
   await db.collection('usernames').doc(uid).set({ userId: uid });
 }

@@ -196,7 +196,7 @@ export default function CheckoutScreen() {
   }, [cartItems, sellerNames]);
 
   const fetchRatesForSeller = useCallback(
-    async (sellerId: string) => {
+    async (sellerId: string, items: CartItem[]) => {
       const cleanZip = shippingAddress.zip.replace(/[\s-]/g, '').substring(0, 5);
       if (cleanZip.length < 5) return;
 
@@ -206,27 +206,10 @@ export default function CheckoutScreen() {
       }));
 
       try {
-        // Resolve the seller's origin ZIP (default to 10001).
-        let fromZip = '10001';
-        try {
-          const sellerResponse = await apiClient.get(`/api/profile?userId=${sellerId}`, false);
-          if (sellerResponse.ok) {
-            const sellerData = await sellerResponse.json();
-            const sellerZip = sellerData.data?.shippingAddress?.zip;
-            if (sellerZip) fromZip = sellerZip.replace(/[\s-]/g, '').substring(0, 5);
-          }
-        } catch {
-          // use default ZIP
-        }
-
         const response = await apiClient.post(
           '/api/shipping/get-rates',
           {
-            weight: 2,
-            length: 12,
-            width: 8,
-            height: 6,
-            fromZip,
+            listingIds: items.map(item => item.listingId),
             toZip: cleanZip,
             toAddress: {
               street: shippingAddress.street,
@@ -280,7 +263,7 @@ export default function CheckoutScreen() {
     const cleanZip = shippingAddress.zip.replace(/[\s-]/g, '');
     if (cleanZip.length >= 5 && sellerGroups.length > 0) {
       sellerGroups.forEach((group) => {
-        if (!paidSellers.has(group.sellerId)) fetchRatesForSeller(group.sellerId);
+        if (!paidSellers.has(group.sellerId)) fetchRatesForSeller(group.sellerId, group.items);
       });
     } else {
       setSellerShipping({});

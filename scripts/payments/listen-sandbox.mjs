@@ -6,9 +6,13 @@ import { root, web, sandboxEnvironment } from './sandbox-env.mjs';
 const env = sandboxEnvironment();
 const override = path.join(web, '.env.sandbox.local');
 const events = 'checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.expired,checkout.session.async_payment_failed';
-const child = spawn('npm', ['exec', '--yes', '--package=@stripe/cli', '--', 'stripe', 'listen',
-  '--events', events, '--forward-to', 'http://127.0.0.1:3005/api/stripe/webhook'], {
+const args = ['exec', '--yes', '--package=@stripe/cli', '--', 'stripe', 'listen',
+  '--events', events, '--forward-to', 'http://127.0.0.1:3005/api/stripe/webhook'];
+const windows = process.platform === 'win32';
+// Windows exposes npm through npm.cmd. The shell command contains only fixed arguments.
+const child = spawn(windows ? ['npm', ...args].join(' ') : 'npm', windows ? [] : args, {
   cwd: root, env: { ...env, STRIPE_API_KEY: env.STRIPE_SECRET_KEY }, stdio: ['ignore', 'pipe', 'pipe'],
+  shell: windows,
 });
 let buffer = '', ready = false;
 function output(chunk) {
@@ -33,8 +37,10 @@ function output(chunk) {
 }
 child.stdout.on('data', output);
 child.stderr.on('data', output);
-child.on('error', () => { console.error('Unable to start Stripe CLI. Check npm/network access.'); process.exitCode = 1; });
-child.on('exit', code => {
+child.on('error', error => {
+  console.error(`Unable to launch npm for Stripe CLI (${error.code ?? 'unknown error'}). Check that npm is on PATH.`);
+});
+child.on('close', code => {
   if (!ready) console.error('Stripe forwarding did not become ready. Check sandbox key permissions and Stripe CLI access.');
   process.exit(code ?? 1);
 });

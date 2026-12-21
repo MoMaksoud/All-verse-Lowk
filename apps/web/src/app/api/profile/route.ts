@@ -1,79 +1,51 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withApi } from '@/lib/withApi';
 import { getProfileDocumentAdmin, saveProfileAdmin } from '@/lib/server/adminProfiles';
-import { ensureUserDocMinimalAdmin } from '@/lib/server/adminUsers';
+import { projectPublicProfile } from '@/lib/publicProfile.mjs';
+import { z } from 'zod';
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const revalidate = 15; // Cache for 15 seconds
+const profileHeaders = { 'Cache-Control': 'private, no-store' };
+
+const profileInput = z.object({
+  username: z.string(),
+  displayName: z.string(),
+  bio: z.string(),
+  profilePicture: z.string(),
+  phoneNumber: z.string(),
+  age: z.number().int().min(13).max(120),
+  gender: z.enum(['male', 'female', 'prefer-not-to-say']),
+  interestCategories: z.array(z.string()),
+  userActivity: z.enum(['browse-only', 'buy-only', 'sell-only', 'both-buy-sell']),
+  itemConditionPreference: z.enum(['new-only', 'second-hand-only', 'both']),
+  shoppingFrequency: z.enum(['daily', 'weekly', 'monthly', 'occasionally', 'rarely']),
+  budget: z.object({ min: z.number().optional(), max: z.number().optional(), currency: z.string().default('USD') }),
+  shippingAddress: z.object({
+    street: z.string(), city: z.string(), state: z.string(), zip: z.string(), country: z.string(),
+  }).partial(),
+}).partial();
 
 export const GET = withApi(async (request: NextRequest & { userId?: string }) => {
+  const requestedUserId = request.nextUrl.searchParams.get('userId');
+  const userId = requestedUserId ?? request.userId;
+  if (!userId || !userId.trim() || userId.includes('/')) {
+    return NextResponse.json({ error: 'A valid user ID is required' }, { status: 400, headers: profileHeaders });
+  }
+
   try {
-    const { searchParams } = new URL(request.url);
-    const requestedUserId = searchParams.get('userId');
-    const userId = requestedUserId || request.userId;
-
-    if (!userId || (typeof userId === 'string' && userId.trim().length === 0)) {
-      return NextResponse.json(
-        {
-          error: 'UserId missing but handled'
-        },
-        { status: 400 }
-      );
-    }
-
-    let profile;
-    try {
-      profile = await getProfileDocumentAdmin(userId);
-    } catch (error) {
-      console.error('Profile API: Error fetching profile from database:', error);
-      return NextResponse.json(
-        {
-          error: 'Failed to fetch profile',
-          message: 'An error occurred while fetching the profile. Please try again later.'
-        },
-        { status: 500 }
-      );
-    }
-
-    if (!profile) {
-      try {
-        await ensureUserDocMinimalAdmin(userId);
-      } catch {
-        // Silent fail - not critical
-      }
-
-      return NextResponse.json({
-        success: true,
-        data: null
-      }, { status: 200 });
-    }
-
-    const serializedProfile = {
-      ...profile,
-      createdAt: profile.createdAt?.toDate?.()?.toISOString() || (typeof profile.createdAt === 'string' ? profile.createdAt : new Date().toISOString()),
-      updatedAt: profile.updatedAt?.toDate?.()?.toISOString() || (typeof profile.updatedAt === 'string' ? profile.updatedAt : undefined),
-    };
-
-    const response = NextResponse.json({
-      success: true,
-      data: serializedProfile
-    }, { status: 200 });
-
-    if (requestedUserId) {
-      response.headers.set('Cache-Control', 'public, max-age=15, stale-while-revalidate=30');
-    } else {
-      response.headers.set('Cache-Control', 'private, max-age=10');
-    }
-
-    return response;
-
+    const profile = await getProfileDocumentAdmin(userId);
+    const publicProfile = profile && projectPublicProfile(userId, profile);
+    // An explicit userId always selects the public representation.
+    const data = profile && requestedUserId === null
+      ? { ...profile, createdAt: publicProfile.createdAt,
+          updatedAt: profile.updatedAt?.toDate?.()?.toISOString() ??
+            (typeof profile.updatedAt === 'string' ? profile.updatedAt : undefined) }
+      : publicProfile;
+    return NextResponse.json({ success: true, data }, { headers: profileHeaders });
   } catch (error) {
     console.error('Error fetching profile:', error);
-    return NextResponse.json(
-      { error: 'Failed to fetch profile' },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: 'Failed to fetch profile' }, { status: 500, headers: profileHeaders });
   }
 }, { requireAuth: false });
 
@@ -86,7 +58,10 @@ export const PUT = withApi(async (request: NextRequest & { userId: string }) => 
       );
     }
 
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return NextResponse.json({ error: 'Invalid profile data' }, { status: 400 });
+    }
 
     const cleanedBody: Record<string, unknown> = {};
     Object.keys(body).forEach(key => {
@@ -110,7 +85,15 @@ export const PUT = withApi(async (request: NextRequest & { userId: string }) => 
       }
     });
 
-    const result = await saveProfileAdmin(request.userId, cleanedBody as Parameters<typeof saveProfileAdmin>[1]);
+    const parsed = profileInput.safeParse(cleanedBody);
+    if (!parsed.success) {
+      return NextResponse.json({ error: 'Invalid profile fields' }, { status: 400 });
+    }
+    const { budget, ...updates } = parsed.data;
+    const result = await saveProfileAdmin(request.userId, {
+      ...updates,
+      ...(budget && { budget: { ...budget, currency: budget.currency ?? 'USD' } }),
+    });
     return NextResponse.json({
       success: true,
       data: result
